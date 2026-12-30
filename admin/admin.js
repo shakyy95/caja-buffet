@@ -19,7 +19,7 @@
     if (!(u.protocol === 'https:' && u.hostname === 'script.google.com') && !(MIO && u.hostname === 'localhost')) throw Error('La dirección tiene que empezar con https://script.google.com/');
     let t, j; try { t = await (await fetch(u, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...d, op, clave, dispositivo: 'administración' }), signal: AbortSignal.timeout(45000) })).text(); } catch (e) { throw Error('No hay conexión con la planilla.'); }
     try { j = JSON.parse(t); } catch (e) { throw Error('La dirección no contestó como la planilla.'); }
-    if (!j.ok) { if (j.codigo === 'clave' && yo) salir(); throw Error(j.error); } yo = j.yo; return j;
+    if (!j.ok) { if (yo && (j.codigo === 'clave' || /^Para esto hace falta la clave de un admin/.test(j.error))) salir(); throw Error(j.error); } yo = j.yo; return j;
   }
 
   // ---- entrar
@@ -29,10 +29,20 @@
       ${url ? '' : '<label>Dirección del puente (termina en /exec)<input name="url" type="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>'}
       <label>Clave de administrador<input name="clave" type="password" required autocomplete="off" autocapitalize="characters" spellcheck="false"></label><p class="mal" role="alert">${esc(mal || '')}</p><button class="btn">Entrar</button>${url ? '<p class="k" style="margin-top:14px"><button type="button" class="sec" data-a="otraurl">Cambiar la dirección</button></p>' : ''}</form>`;
   }
-  function salir() { clave = ''; yo = null; D = {}; sessionStorage.removeItem('clave'); if ($('#dlg').open) $('#dlg').close(); entrada(); }
+  // Lo último leído vive en esta pestaña, igual que la clave: al recargar se ve enseguida y se actualiza por detrás.
+  function recordar() { try { sessionStorage.setItem('datos', JSON.stringify({ yo, D })); } catch (e) { sessionStorage.removeItem('datos'); } }
+  async function precargar() {   // de a una: el puente atiende por turno y las cajas van primero
+    const de = clave; for (const s of Object.keys(SEC)) { if (D[s]) continue; try { const r = await OP[s](); if (clave !== de || !yo) return; if (!D[s]) { D[s] = r; recordar(); } } catch (e) { return; } }
+  }
+  function abrirPanel() { document.body.classList.remove('fuera'); $('#cab').hidden = $('#nav').hidden = false; $('#quien').textContent = yo.nombre + ' · administrador'; pintar(); }
+  function retomar() {
+    let g; try { g = JSON.parse(sessionStorage.getItem('datos')); } catch (e) { } if (!g || !g.yo || !g.D || !g.D.eventos) return false;
+    yo = g.yo; D = g.D; elegido = D.eventos.detalle ? D.eventos.detalle.id : ''; abrirPanel(); cargar().then(() => { if (yo) precargar(); }); return true;
+  }
+  function salir() { clave = ''; yo = null; D = {}; sessionStorage.removeItem('clave'); sessionStorage.removeItem('datos'); if ($('#dlg').open) $('#dlg').close(); entrada(); }
   async function entrar() {
     try { const r = await pedir('admin.eventos'); D.eventos = r; elegido = r.detalle ? r.detalle.id : ''; } catch (e) { const m = /administrador\.$/.test(e.message) && !/Hablá/.test(e.message) ? 'Esa clave es de cajero. Acá hace falta una de administrador.' : e.message; clave = ''; yo = null; sessionStorage.removeItem('clave'); entrada(m); return; }
-    sessionStorage.setItem('clave', clave); localStorage.setItem(LL, url); document.body.classList.remove('fuera'); $('#cab').hidden = $('#nav').hidden = false; $('#quien').textContent = yo.nombre + ' · administrador'; pintar();
+    sessionStorage.setItem('clave', clave); localStorage.setItem(LL, url); recordar(); abrirPanel(); precargar();
   }
 
   // ---- secciones
@@ -40,7 +50,7 @@
   const OP = { eventos: () => pedir('admin.eventos', { evento: elegido }), stock: () => pedir('admin.stock'), productos: () => pedir('admin.productos'), claves: () => pedir('admin.claves'), registro: () => pedir('admin.registro') };
   async function cargar(callado) {
     const n = ++turno, s = sec; if (!callado && !D[s]) $('#main').innerHTML = '<p class="k">Leyendo la planilla…</p>';
-    try { const r = await OP[s](); if (n !== turno || !yo) return; D[s] = r; pintar(); } catch (e) { if (n === turno && yo && !callado) { if (!D[s]) $('#main').innerHTML = `<p class="mal">${esc(e.message)}</p><p style="margin-top:12px"><button class="sec" data-a="recargar">Probar de nuevo</button></p>`; else toast(e.message); } }
+    try { const r = await OP[s](); if (n !== turno || !yo) return; D[s] = r; recordar(); pintar(); } catch (e) { if (n === turno && yo && !callado) { if (!D[s]) $('#main').innerHTML = `<p class="mal">${esc(e.message)}</p><p style="margin-top:12px"><button class="sec" data-a="recargar">Probar de nuevo</button></p>`; else toast(e.message); } }
   }
   function pintar() { $('#nav').innerHTML = Object.keys(SEC).map(k => `<button data-a="ir" data-v="${k}"${k === sec ? ' aria-current="page"' : ''}>${SEC[k]}</button>`).join(''); if (D[sec]) $('#main').innerHTML = VISTA[sec](D[sec]); }
   const cabeza = (t, b) => `<div class="fila"><h1 class="cre">${t}</h1>${b || ''}</div>`, vacio = t => `<p class="k">${t}</p>`;
@@ -104,5 +114,5 @@
   document.addEventListener('change', e => { if (e.target.id === 'ev') { elegido = e.target.value; cargar(); } if (e.target.id === 'com') { com = e.target.value; pintar(); } if (e.target.id === 'tipo') $('#pa').hidden = e.target.value !== 'pase'; });
   document.addEventListener('submit', async e => { e.preventDefault(); const f = e.target, b = f.querySelector('.btn'), m = f.querySelector('[role=alert]'); if (b.disabled) return; b.disabled = true; m.textContent = ''; try { await F[f.dataset.f](Object.fromEntries(new FormData(f)), f.dataset.v); } catch (x) { m.textContent = x.message; } b.disabled = false; });
   setInterval(() => { if (yo && sec === 'eventos' && document.visibilityState === 'visible' && !$('#dlg').open && document.activeElement.id !== 'ev') cargar(true); }, 30000);
-  if (clave && url) entrar(); else entrada();
+  if (clave && url) { if (!retomar()) entrar(); } else entrada();
 })();

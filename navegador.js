@@ -105,8 +105,8 @@
     if (!j.ok) throw new Rechazo(j.error || 'La planilla rechazó el pedido.'); return j;
   }
   const fechaAr = s => /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : String(s || '');
-  async function catalogo() {
-    const a = (await pedirP('catalogo')).productos; if (!Array.isArray(a) || !a.length) throw new Rechazo('La planilla no mandó productos.'); const sin = [], l = [];
+  async function catalogo(pedido) {
+    const a = (await (pedido || pedirP('catalogo'))).productos; if (!Array.isArray(a) || !a.length) throw new Rechazo('La planilla no mandó productos.'); const sin = [], l = [];
     for (const o of a) { const nombre = String(o.producto || '').trim(), precio = Math.round(Number(o.precio)); if (!nombre) continue; if (!(precio > 0)) { sin.push(nombre); continue; } l.push({ nombre, precio, categoria: String(o.categoria || 'Otros').trim(), retiro: String(o.lugar || '').trim() || 'Barra', unidad: o.unoPorUnidad === true, comisiones: (o.comisiones || []).join('|') }); }
     if (!l.length) throw new Rechazo('Ningún producto de la planilla tiene precio.');
     const cats = [...new Set(l.map(p => p.categoria))]; l.sort((a, b) => cats.indexOf(a.categoria) - cats.indexOf(b.categoria));
@@ -142,7 +142,7 @@
     enRed(async () => { let a = null; try { a = await vaciar(); } catch (e) { } mandando = false; novedad({ t: 'red', pendientes: pend(leer()), error }); if (a) novedad({ t: 'cierre', m: a }); });
   }
   const remoto = {
-    async actualizar() { await eventos(); return { sin: await catalogo() }; },
+    async actualizar() { const c = pedirP('catalogo'); c.catch(() => { }); await eventos(); return { sin: await catalogo(c) }; },
     async crear(p) { await pedirP('crearEvento', { id: p.id, nombre: p.nombre, comision: p.comision, fecha: p.dia, dispositivo: disp() }); cambiar(d => { d.eventos = d.eventos.filter(e => e.id !== p.id).concat({ id: p.id, nombre: p.nombre, comision: p.comision, fecha: fechaAr(p.dia), cajas: [] }); }); },
     async abrir(p) {
       await pedirP('abrirCaja', { evento: p.evento, caja: p.caja, dispositivo: disp(), atiende: p.atiende, fondo: p.fondo });
