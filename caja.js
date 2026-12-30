@@ -9,6 +9,11 @@
   function $(i) { return document.getElementById(i); }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   function pesos(n) { return (n < 0 ? '-' : '') + '$' + String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, '.'); }
+  function miles(v) { v = num(v); return v == null ? '' : pesos(v).slice(1); }
+  function puntos(t) {   // pone el punto de miles mientras se escribe, sin mover el cursor de lugar
+    var v = miles(t.value), der, p = v.length; if (v === t.value) return; der = t.value.slice(t.selectionEnd).replace(/\D/g, '').length; t.value = v;
+    while (der > 0 && p > 0) { p--; if (v.charAt(p) !== '.') der--; } if (v.charAt(p - 1) === '.') p--; try { t.setSelectionRange(p, p); } catch (e) { }
+  }
   function num(v) { v = String(v).replace(/\D/g, '').slice(0, 8); return v === '' ? null : parseInt(v, 10); }
   function llano(s) { return String(s).toLowerCase().replace(/[áàä]/g, 'a').replace(/[éè]/g, 'e').replace(/[íì]/g, 'i').replace(/[óò]/g, 'o').replace(/[úùü]/g, 'u').replace(/ñ/g, 'n'); }
   function ver(id, si) { var e = $(id); if (si) e.classList.remove('no'); else e.classList.add('no'); }
@@ -87,7 +92,7 @@
   function partes() { var t = total(), tr = pago.m === 'T' ? t : pago.m === 'M' ? Math.min(pago.tr || 0, t) : 0; return { ef: t - tr, tr: tr }; }
   function abrirModal(html, ancho, fijo) { cerrable = !fijo; $('box').className = ancho ? 'wide' : ''; $('box').innerHTML = html; ver('modal', true); $('modal').scrollTop = 0; }
   function cerrarModal() { sinTeclado(); ver('modal', false); pago = null; venta = null; }
-  function dinero(id, etiqueta, val, pista) { return '<div class="fld"><label>' + etiqueta + '</label><div class="money"><span>$</span><input id="' + id + '" type="tel" autocomplete="off" value="' + (val == null || val === '' ? '' : val) + '" placeholder="' + (pista || '0') + '"></div></div>'; }
+  function dinero(id, etiqueta, val, pista) { return '<div class="fld"><label>' + etiqueta + '</label><div class="money"><span>$</span><input id="' + id + '" type="tel" autocomplete="off" value="' + miles(val == null ? '' : val) + '" placeholder="' + (pista || '0') + '"></div></div>'; }
   function renglon(a, b, c) { return '<div class="fila"><span class="flex">' + a + '</span><span class="' + (c || '') + '">' + b + '</span></div>'; }
   function cobro() {
     abrirModal('<div class="fila"><div class="flex tit">Cobrar · Caja ' + S.caja.numero + '</div><div class="big">' + pesos(total()) + '</div></div><div class="par mets">' +
@@ -204,7 +209,7 @@
     agrupar: function (v) { ya('cfg', { k: 'agrupar', v: v }); datos(); if (S.vista === 'ajustes') ajustes(); else pedido(); }, cfg: function (k) { ya('cfg', { k: k, v: !D.cfg[k] }); datos(); if (S.vista === 'ajustes') ajustes(); else pedido(); },
     verpedido: function () { abrirPedido(true); }, cerrarpedido: function () { abrirPedido(false); },
     cobrar: function () { if (!unidades()) return; abrirPedido(false); sinTeclado(); pago = { m: 'E', tr: 0, rec: null }; cobro(); }, medio: function (v) { sinTeclado(); pago.m = v; pago.tr = 0; pago.rec = null; cobro(); if (v === 'M') $('i-tr').focus(); },
-    billete: function (v) { sinTeclado(); pago.rec = +v; $('i-rec').value = v; cuenta(); }, confirmar: confirmar, cerrarmodal: cerrarModal, nueva: function () { cerrarModal(); window.scrollTo(0, 0); },
+    billete: function (v) { sinTeclado(); pago.rec = +v; $('i-rec').value = miles(v); cuenta(); }, confirmar: confirmar, cerrarmodal: cerrarModal, nueva: function () { cerrarModal(); window.scrollTo(0, 0); },
     reintentar: function () { ver('reint', false); $('imp').className = 'imp'; $('imp').innerHTML = 'Imprimiendo vales…'; ya('imprimir', { id: venta.id }); },
     ticket: function (i) { var v = VS[i]; abrirModal('<div class="k" style="margin-bottom:10px">Vales de la venta ' + v.codigo + '</div><div class="pw alto">' + papel(v) + '</div><div class="btns"><div class="sec" data-a="cerrarmodal">Volver</div><div class="cta" data-a="reimprimir" data-v="' + i + '">' + (v.impresa ? 'Reimprimir' : 'Imprimir') + '</div></div>' + (v.impresa ? '<div class="k" style="margin-top:12px">Salen marcados como REIMPRESIÓN.</div>' : '')); },
     reimprimir: function (i) { var v = VS[i]; cerrarModal(); if (ya('imprimir', { id: v.id })) aviso('Imprimiendo ' + v.codigo + '…'); },
@@ -235,11 +240,11 @@
   document.addEventListener('touchstart', function (ev) { soltar(); toc = blanco(ev.target); if (toc) toc.classList.add('tocado'); }, false); document.addEventListener('touchend', soltar, false); document.addEventListener('touchcancel', soltar, false); document.addEventListener('touchmove', soltar, false);
   document.addEventListener('focus', function (ev) { var p = ev.target.parentNode; if (p && p.className === 'money') p.className = 'money foco'; }, true); document.addEventListener('blur', function (ev) { var p = ev.target.parentNode; if (p && p.className === 'money foco') p.className = 'money'; }, true);
   document.addEventListener('input', function (ev) {
-    var t = ev.target, n;
+    var t = ev.target, n; if (/^i-(fo|tr|ef|rec|arq)$/.test(t.id)) puntos(t);
     switch (t.id) {
       case 'q': S.q = t.value; grilla(); break; case 'i-nom': S.nombre = t.value; break; case 'i-fec': if (t.value) S.fecha = t.value; break; case 'i-at': S.atiende = t.value; break; case 'i-fo': S.fondo = t.value; break;
-      case 'i-tr': n = Math.min(num(t.value) || 0, total()); pago.tr = n; pago.rec = null; $('i-ef').value = n ? total() - n : ''; efectivo(); cuenta(); break;
-      case 'i-ef': n = Math.min(num(t.value) || 0, total()); pago.tr = total() - n; pago.rec = null; $('i-tr').value = pago.tr; efectivo(); cuenta(); break;
+      case 'i-tr': n = Math.min(num(t.value) || 0, total()); pago.tr = n; pago.rec = null; $('i-ef').value = n ? miles(total() - n) : ''; efectivo(); cuenta(); break;
+      case 'i-ef': n = Math.min(num(t.value) || 0, total()); pago.tr = total() - n; pago.rec = null; $('i-tr').value = miles(pago.tr); efectivo(); cuenta(); break;
       case 'i-rec': pago.rec = num(t.value); cuenta(); break; case 'i-arq': S.cont = num(t.value); difer(); break;
     }
   }, false);
