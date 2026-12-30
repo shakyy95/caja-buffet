@@ -11,7 +11,8 @@
   const guardar = d => { try { localStorage.setItem(LL, JSON.stringify(d)); } catch (e) { throw new Rechazo('No hay lugar para guardar en este dispositivo.'); } };
   const cambiar = f => { const d = leer(), r = f(d); guardar(d); return r; };
   const disp = () => { let i = localStorage.getItem(LL + '-id'); if (!i) { i = 'web-' + crypto.randomUUID().slice(0, 8); localStorage.setItem(LL + '-id', i); } return i; };
-  const cfg = d => Object.assign({ agrupar: 'retiro', unidad: false, escudo: false, macNombre: 'Sin elegir', mac: '', url: '', clave: '', quien: '', rol: '', comision: '', cortada: '' }, d.cfg);
+  const FIJA = 'https://script.google.com/macros/s/AKfycbxES_BUUisJtohqTUSs2rLSKjL2NBYuSkfOI56UQ9dMFR5YG880OHB3Ha6yLAaEKvOm/exec';   // la pone armar-web.py desde puente/direccion.txt
+  const cfg = d => Object.assign({ agrupar: 'retiro', unidad: false, escudo: false, macNombre: 'Sin elegir', mac: '', url: FIJA, clave: '', quien: '', rol: '', comision: '', cortada: '' }, d.cfg);
 
   // ---- vales: igual que Vales.java
   const W = 32, ALTOS = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0';
@@ -203,7 +204,7 @@
     novedades() { const l = cola; cola = []; return JSON.stringify(l); }
   };
   // El link que se le pasa a cada persona trae la planilla (#p=…). Nunca cambia una ya cargada: un link ajeno no puede desviar las claves.
-  const lk = /^#p=([\w-]{20,200})$/.exec(location.hash); if (lk && !leer().cfg.url) cambiar(d => { d.cfg.url = 'https://script.google.com/macros/s/' + lk[1] + '/exec'; }); if (lk) history.replaceState(null, '', location.pathname);
+  const lk = /^#p=([\w-]{20,200})$/.exec(location.hash); if (lk && !FIJA && !leer().cfg.url) cambiar(d => { d.cfg.url = 'https://script.google.com/macros/s/' + lk[1] + '/exec'; }); if (lk) history.replaceState(null, '', location.pathname);
   if (MIO) window.Prueba = { bytes, armar };
   setInterval(mandar, 30000); addEventListener('online', mandar); setTimeout(mandar, 4000);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

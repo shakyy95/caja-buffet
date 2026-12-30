@@ -1,7 +1,7 @@
 /* Administración del buffet. La clave vive sólo en esta pestaña; todo permiso se controla en el puente de la planilla. */
 (() => {
   'use strict';
-  const $ = q => document.querySelector(q), MIO = location.hostname === 'localhost', LL = 'buffet-admin-url';
+  const $ = q => document.querySelector(q), MIO = location.hostname === 'localhost', LL = 'buffet-admin-url', FIJA = 'https://script.google.com/macros/s/AKfycbxES_BUUisJtohqTUSs2rLSKjL2NBYuSkfOI56UQ9dMFR5YG880OHB3Ha6yLAaEKvOm/exec';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), pesos = n => (n < 0 ? '-' : '') + '$' + Math.abs(Math.round(n || 0)).toLocaleString('es-AR');
   const hora = s => s ? new Date(s).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '', dia = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
   const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b || a + 's');
@@ -10,6 +10,7 @@
   let clave = sessionStorage.getItem('clave') || '', yo = null, sec = 'eventos', D = {}, elegido = '', turno = 0;
   const lk = /^#p=([\w-]{20,200})$/.exec(location.hash); if (lk) history.replaceState(null, '', location.pathname);
   let url = localStorage.getItem(LL) || ''; try { url = url || (JSON.parse(localStorage.getItem('buffet-caja') || '{}').cfg || {}).url || ''; } catch (e) { }
+  if (!url) url = FIJA;
   if (!url && lk) url = 'https://script.google.com/macros/s/' + lk[1] + '/exec';
 
   function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('ver'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('ver'), Math.max(2500, t.length * 60)); }
@@ -79,7 +80,7 @@
   const botones = t => `<p class="mal" role="alert"></p><div class="bts"><button type="button" class="sec" data-a="cerrar">Volver</button><button class="btn">${t}</button></div>`;
   const permisos = (r, c) => `<label>Permiso<select name="rol"><option value="cajero">Cajero: vende y cierra su caja</option><option value="admin"${r === 'admin' ? ' selected' : ''}>Administrador: todo</option></select></label><label>Subcomisión (para cajeros)<select name="comision"><option value="">Todas</option>${COMS.map(x => `<option${x === c ? ' selected' : ''}>${x}</option>`).join('')}</select></label>`;
   function entregar(nombre, c, rol) {
-    const id = (/\/s\/([\w-]+)\/exec/.exec(url) || [])[1], base = location.href.replace(/admin\/.*$/, ''), l = (rol === 'admin' ? base + 'admin/' : base) + (id ? '#p=' + id : '');
+    const id = (/\/s\/([\w-]+)\/exec/.exec(url) || [])[1], base = location.href.replace(/admin\/.*$/, ''), l = (rol === 'admin' ? base + 'admin/' : base) + (id && url !== FIJA ? '#p=' + id : '');
     abrir(`<h2>Clave de ${esc(nombre)}</h2><p>Copiala ahora: no se vuelve a mostrar.</p><div class="clave" id="cl">${esc(c)}</div><p class="k">Link para ${esc(nombre)}. Mandale el link y la clave por separado.</p><div class="link" id="li">${esc(l)}</div><div class="bts"><button class="sec" data-a="copiar" data-v="li">Copiar link</button><button class="sec" data-a="copiar" data-v="cl">Copiar clave</button><button class="btn" data-a="cerrar">Listo</button></div>`);
   }
   const A = {
