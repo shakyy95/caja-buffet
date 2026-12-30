@@ -1,0 +1,95 @@
+/* Administración del buffet. La clave vive sólo en esta pestaña; todo permiso se controla en el puente de la planilla. */
+(() => {
+  'use strict';
+  const $ = q => document.querySelector(q), MIO = location.hostname === 'localhost', LL = 'buffet-admin-url';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), pesos = n => (n < 0 ? '-' : '') + '$' + Math.abs(Math.round(n || 0)).toLocaleString('es-AR');
+  const hora = s => s ? new Date(s).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '', dia = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+  const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b || a + 's');
+  let clave = sessionStorage.getItem('clave') || '', yo = null, sec = 'eventos', D = {}, elegido = '', turno = 0;
+  const lk = /^#p=([\w-]{20,200})$/.exec(location.hash); if (lk) history.replaceState(null, '', location.pathname);
+  let url = localStorage.getItem(LL) || ''; try { url = url || (JSON.parse(localStorage.getItem('buffet-caja') || '{}').cfg || {}).url || ''; } catch (e) { }
+  if (!url && lk) url = 'https://script.google.com/macros/s/' + lk[1] + '/exec';
+
+  function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('ver'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('ver'), Math.max(2500, t.length * 60)); }
+  async function pedir(op, d) {
+    let u; try { u = new URL(url); } catch (e) { throw Error('La dirección de la planilla no es válida.'); }
+    if (!(u.protocol === 'https:' && u.hostname === 'script.google.com') && !(MIO && u.hostname === 'localhost')) throw Error('La dirección tiene que empezar con https://script.google.com/');
+    let t, j; try { t = await (await fetch(u, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...d, op, clave, dispositivo: 'administración' }), signal: AbortSignal.timeout(45000) })).text(); } catch (e) { throw Error('No hay conexión con la planilla.'); }
+    try { j = JSON.parse(t); } catch (e) { throw Error('La dirección no contestó como la planilla.'); }
+    if (!j.ok) { if (j.codigo === 'clave' && yo) salir(); throw Error(j.error); } yo = j.yo; return j;
+  }
+
+  // ---- entrar
+  function entrada(mal) {
+    document.body.classList.add('fuera'); $('#cab').hidden = $('#nav').hidden = true;
+    $('#main').innerHTML = `<form class="entra" data-f="entrar"><div class="fila"><img src="../img/escudo.png" alt=""><div class="cre"><h1>Administración</h1><p class="k">Granaderos Atletic Club</p></div></div>
+      ${url ? '' : '<label>Dirección del puente (termina en /exec)<input name="url" type="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>'}
+      <label>Clave de administrador<input name="clave" type="password" required autocomplete="off" autocapitalize="characters" spellcheck="false"></label><p class="mal" role="alert">${esc(mal || '')}</p><button class="btn">Entrar</button>${url ? '<p class="k" style="margin-top:14px"><button type="button" class="sec" data-a="otraurl">Cambiar la dirección</button></p>' : ''}</form>`;
+  }
+  function salir() { clave = ''; yo = null; D = {}; sessionStorage.removeItem('clave'); if ($('#dlg').open) $('#dlg').close(); entrada(); }
+  async function entrar() {
+    try { const r = await pedir('admin.eventos'); D.eventos = r; elegido = r.detalle ? r.detalle.id : ''; } catch (e) { const m = /administrador\.$/.test(e.message) && !/Hablá/.test(e.message) ? 'Esa clave es de cajero. Acá hace falta una de administrador.' : e.message; clave = ''; yo = null; sessionStorage.removeItem('clave'); entrada(m); return; }
+    sessionStorage.setItem('clave', clave); localStorage.setItem(LL, url); document.body.classList.remove('fuera'); $('#cab').hidden = $('#nav').hidden = false; $('#quien').textContent = yo.nombre + ' · administrador'; pintar();
+  }
+
+  // ---- secciones
+  const SEC = { eventos: 'Eventos', productos: 'Productos', claves: 'Claves', registro: 'Actividad' };
+  const OP = { eventos: () => pedir('admin.eventos', { evento: elegido }), productos: () => pedir('admin.productos'), claves: () => pedir('admin.claves'), registro: () => pedir('admin.registro') };
+  async function cargar(callado) {
+    const n = ++turno, s = sec; if (!callado && !D[s]) $('#main').innerHTML = '<p class="k">Leyendo la planilla…</p>';
+    try { const r = await OP[s](); if (n !== turno || !yo) return; D[s] = r; pintar(); } catch (e) { if (n === turno && yo && !callado) { if (!D[s]) $('#main').innerHTML = `<p class="mal">${esc(e.message)}</p><p style="margin-top:12px"><button class="sec" data-a="recargar">Probar de nuevo</button></p>`; else toast(e.message); } }
+  }
+  function pintar() { $('#nav').innerHTML = Object.keys(SEC).map(k => `<button data-a="ir" data-v="${k}"${k === sec ? ' aria-current="page"' : ''}>${SEC[k]}</button>`).join(''); if (D[sec]) $('#main').innerHTML = VISTA[sec](D[sec]); }
+  const cabeza = (t, b) => `<div class="fila"><h1 class="cre">${t}</h1>${b || ''}</div>`, vacio = t => `<p class="k">${t}</p>`;
+  const VISTA = {
+    eventos(r) {
+      if (!r.detalle) return cabeza('Eventos') + `<div class="panel">${vacio('Todavía no hay eventos. Se crean desde la caja.')}</div>`;
+      const d = r.detalle, e = r.eventos.find(e => e.id === d.id), v = d.ventas.filter(v => !v.anulada), an = d.ventas.filter(v => v.anulada), sum = (l, k) => l.reduce((a, x) => a + x[k], 0), pr = {};
+      v.forEach(x => x.items.forEach(i => { const p = pr[i.producto] = pr[i.producto] || { q: 0, t: 0 }; p.q += i.cantidad; p.t += i.cantidad * i.precio; })); const l = Object.entries(pr).sort((a, b) => b[1].t - a[1].t), mx = l.length ? l[0][1].t || 1 : 1;
+      return `<div class="fila"><div class="cre"><h1>${esc(e.nombre)}</h1><p class="k"><span class="chip">${esc(e.comision)}</span> ${dia(e.fecha)} · ${esc(e.estado)}</p></div><button class="sec" data-a="recargar">Actualizar</button></div>
+        <label>Evento<select id="ev">${r.eventos.map(x => `<option value="${esc(x.id)}"${x.id === d.id ? ' selected' : ''}>${esc(x.nombre)} · ${esc(x.comision)} · ${dia(x.fecha)} · ${pesos(x.total)}</option>`).join('')}</select></label>
+        <div class="kpis"><div class="kpi"><span class="k">Total vendido</span><strong>${pesos(sum(v, 'total'))}</strong></div><div class="kpi"><span class="k">Efectivo</span><strong>${pesos(sum(v, 'efectivo'))}</strong></div><div class="kpi"><span class="k">Transferencias</span><strong>${pesos(sum(v, 'transferencia'))}</strong></div><div class="kpi"><span class="k">Ventas</span><strong>${v.length}</strong></div></div>
+        <div class="cols"><div><section class="panel"><h2>Cajas</h2>${d.cajas.map(c => { const x = v.filter(v => v.caja === c.caja), dif = c.diferencia; return `<div class="it"><div class="cre"><b>Caja ${c.caja}</b> · ${esc(c.atiende)} <span class="chip ${c.estado === 'Cerrada' ? 'g' : 'v'}">${esc(c.estado)}</span><br><span class="k">${plural(x.length, 'venta')} · fondo ${pesos(c.fondo)}${c.estado === 'Cerrada' ? ` · contado ${pesos(c.contado)} · <span class="${dif ? 'mal' : 'bien'}">${dif ? (dif < 0 ? 'faltan ' : 'sobran ') + pesos(Math.abs(dif)) : 'cierra justo'}</span>` : ''}</span></div><b class="n">${pesos(sum(x, 'total'))}</b></div>`; }).join('') || vacio('Ninguna caja abierta.')}</section>
+        <section class="panel"><h2>Por producto</h2>${l.map(([n, p]) => `<div class="it"><div class="cre"><b>${esc(n)}</b> <span class="k">× ${p.q}</span><div class="bar" style="width:${p.t / mx * 100}%"></div></div><b class="n">${pesos(p.t)}</b></div>`).join('') || vacio('Sin ventas.')}</section></div>
+        <section class="panel"><h2>Ventas${an.length ? ` <span class="k">· ${plural(an.length, 'anulada')}</span>` : ''}</h2>${d.ventas.map(x => `<div class="it${x.anulada ? ' apag' : ''}"><div class="cre"><b>${esc(x.ticket)}</b> <span class="k">${hora(x.fecha)} · ${esc(x.clave || x.atiende)}</span><br><span class="k">${esc(x.items.map(i => i.cantidad + ' ' + i.producto).join(', '))}${x.anulada ? ' · anuló ' + esc(x.anulo) : ''}</span></div><b class="n">${pesos(x.total)}</b></div>`).join('') || vacio('Sin ventas.')}</section></div>`;
+    },
+    productos(r) {
+      const g = {}; r.productos.forEach(p => (g[p.categoria || 'Otros'] = g[p.categoria || 'Otros'] || []).push(p));
+      return cabeza('Productos', '<button class="btn" data-a="producto">Agregar</button>') + '<p class="k">Los cambios se guardan en la planilla. Cada caja los toma al tocar Actualizar o al abrir.</p>' + Object.keys(g).map(c => `<section class="panel"><h2>${esc(c)}</h2>${g[c].map(p => `<div class="it"><div class="cre"><b>${esc(p.producto)}</b>${p.enCaja ? '' : ' <span class="chip g">fuera de la caja</span>'}<br><span class="k">${[p.lugar, p.unoPorUnidad ? 'un vale por unidad' : '', p.stock == null ? '' : 'stock ' + p.stock.toLocaleString('es-AR')].filter(Boolean).map(esc).join(' · ')}</span></div><b class="n">${p.precio == null ? '' : pesos(p.precio)}</b><button class="sec" data-a="producto" data-v="${esc(p.producto)}">Editar</button></div>`).join('')}</section>`).join('');
+    },
+    claves(r) {
+      return cabeza('Claves', '<button class="btn" data-a="nuevaclave">Nueva clave</button>') + `<section class="panel">${r.claves.map(k => `<div class="it anc"><div class="cre"><b>${esc(k.nombre)}</b> <span class="chip ${k.rol === 'admin' ? '' : 'g'}">${k.rol === 'admin' ? 'Administrador' : 'Cajero'}</span> ${k.activa ? k.vigente ? '' : '<span class="chip g">Vencida</span>' : '<span class="chip g">Cortada</span>'}${k.propia ? ' <span class="chip v">Tu clave</span>' : ''}<br>
+        <span class="k">Termina en ${esc(k.fin)} · ${k.uso ? 'último uso ' + hora(k.uso) + (k.dispositivo ? ' en ' + esc(k.dispositivo) : '') : 'sin usar'}${k.vence ? ' · vence ' + dia(k.vence) : ''}<br>${plural(k.ventas, 'venta')} · ${pesos(k.total)}${k.anuladas ? ' · ' + plural(k.anuladas, 'anulada') : ''}</span></div>${k.propia ? '' : `<button class="sec" data-a="cambiar" data-v="${esc(k.id)}">Cambiar</button><button class="sec${k.activa ? ' mal' : ''}" data-a="cortar" data-v="${esc(k.id)}">${k.activa ? 'Cortar' : 'Habilitar'}</button>`}</div>`).join('')}</section>`;
+    },
+    registro(r) { return cabeza('Actividad', '<button class="sec" data-a="recargar">Actualizar</button>') + `<section class="panel">${r.registro.map(x => `<div class="it"><div class="cre"><b>${esc(x.accion)}</b> <span class="k">${hora(x.fecha)} · ${esc(x.quien)}</span><br>${esc(x.detalle)}</div></div>`).join('') || vacio('Sin actividad.')}</section>`; }
+  };
+
+  // ---- ventanas
+  function abrir(h) { $('#dlg').innerHTML = h; if (!$('#dlg').open) $('#dlg').showModal(); }
+  const botones = t => `<p class="mal" role="alert"></p><div class="bts"><button type="button" class="sec" data-a="cerrar">Volver</button><button class="btn">${t}</button></div>`;
+  const permisos = r => `<label>Permiso<select name="rol"><option value="cajero">Cajero: vende y cierra su caja</option><option value="admin"${r === 'admin' ? ' selected' : ''}>Administrador: todo</option></select></label>`;
+  function entregar(nombre, c, rol) {
+    const id = (/\/s\/([\w-]+)\/exec/.exec(url) || [])[1], base = location.href.replace(/admin\/.*$/, ''), l = (rol === 'admin' ? base + 'admin/' : base) + (id ? '#p=' + id : '');
+    abrir(`<h2>Clave de ${esc(nombre)}</h2><p>Copiala ahora: no se vuelve a mostrar.</p><div class="clave" id="cl">${esc(c)}</div><p class="k">Link para ${esc(nombre)}. Mandale el link y la clave por separado.</p><div class="link" id="li">${esc(l)}</div><div class="bts"><button class="sec" data-a="copiar" data-v="li">Copiar link</button><button class="sec" data-a="copiar" data-v="cl">Copiar clave</button><button class="btn" data-a="cerrar">Listo</button></div>`);
+  }
+  const A = {
+    ir(v) { sec = v; pintar(); scrollTo(0, 0); cargar(); }, recargar() { cargar(); }, salir, cerrar() { $('#dlg').close(); }, otraurl() { url = ''; entrada(); },
+    async copiar(v) { try { await navigator.clipboard.writeText($('#' + v).textContent); toast('Copiado'); } catch (e) { toast('No se pudo copiar. Mantené apretado el texto para copiarlo.'); } },
+    nuevaclave() { abrir(`<form data-f="nuevaclave"><h2>Nueva clave</h2><label>De quién es<input name="nombre" required maxlength="40" autocomplete="off"></label>${permisos()}<label>Vence (opcional)<input name="vence" type="date"></label>${botones('Crear')}</form>`); },
+    cambiar(v) { const k = D.claves.claves.find(k => k.id === v); abrir(`<form data-f="cambiar" data-v="${esc(v)}"><h2>${esc(k.nombre)}</h2>${permisos(k.rol)}<label>Vence (vacío: nunca)<input name="vence" type="date" value="${esc(k.vence)}"></label><label class="chk"><input type="checkbox" name="renovar"> Darle una clave nueva (la anterior deja de andar)</label>${botones('Guardar')}</form>`); },
+    cortar(v) { const k = D.claves.claves.find(k => k.id === v); abrir(`<form data-f="cortar" data-v="${esc(v)}"><h2>${k.activa ? 'Cortar' : 'Habilitar'} la clave de ${esc(k.nombre)}</h2><p>${k.activa ? 'Deja de mandar y recibir datos en el momento. Si vendió sin internet, esas ventas quedan guardadas en su dispositivo hasta que la habilites de nuevo.' : 'Vuelve a andar, y se mandan las ventas que hayan quedado guardadas en su dispositivo.'}</p>${botones(k.activa ? 'Cortar' : 'Habilitar')}</form>`); },
+    producto(v) { const p = D.productos.productos.find(p => p.producto === v) || { producto: '', categoria: '', precio: '', lugar: '', enCaja: true }, c = [...new Set(D.productos.productos.map(p => p.categoria))]; abrir(`<form data-f="producto" data-v="${esc(v || '')}"><h2>${v ? esc(v) : 'Producto nuevo'}</h2>${v ? '' : '<label>Nombre<input name="producto" required maxlength="60" autocomplete="off"></label>'}<label>Precio<input name="precio" inputmode="numeric" pattern="[0-9.]*" value="${esc(p.precio ?? '')}"></label><label>Categoría<input name="categoria" required maxlength="40" list="cats" value="${esc(p.categoria)}"></label><datalist id="cats">${c.map(x => `<option value="${esc(x)}">`).join('')}</datalist><label>Lugar, para separar los vales (opcional)<input name="lugar" maxlength="40" value="${esc(p.lugar)}"></label><label class="chk"><input type="checkbox" name="unoPorUnidad"${p.unoPorUnidad ? ' checked' : ''}> Siempre un vale por unidad</label><label class="chk"><input type="checkbox" name="enCaja"${p.enCaja ? ' checked' : ''}> Se vende en la caja</label>${botones('Guardar')}</form>`); }
+  };
+  const F = {
+    async entrar(f) { if (f.url) url = f.url.trim(); clave = f.clave.trim(); await entrar(); },
+    async nuevaclave(f) { const r = await pedir('admin.crearClave', { nombre: f.nombre, rol: f.rol, vence: f.vence }); entregar(f.nombre.trim(), r.clave, f.rol); cargar(true); },
+    async cambiar(f, v) { const k = D.claves.claves.find(k => k.id === v), r = await pedir('admin.cambiarClave', { id: v, rol: f.rol, vence: f.vence, renovar: !!f.renovar }); if (r.clave) entregar(k.nombre, r.clave, f.rol); else { A.cerrar(); toast('Guardado'); } cargar(true); },
+    async cortar(f, v) { const k = D.claves.claves.find(k => k.id === v); await pedir('admin.cambiarClave', { id: v, activa: !k.activa }); A.cerrar(); toast(k.activa ? 'Clave cortada' : 'Clave habilitada'); cargar(true); },
+    async producto(f, v) { await pedir('admin.producto', { producto: v || f.producto, nuevo: !v, precio: Number(String(f.precio).replace(/\D/g, '')), categoria: f.categoria, lugar: f.lugar, unoPorUnidad: !!f.unoPorUnidad, enCaja: !!f.enCaja }); A.cerrar(); toast('Guardado en la planilla'); cargar(true); }
+  };
+  document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v); });
+  document.addEventListener('change', e => { if (e.target.id === 'ev') { elegido = e.target.value; cargar(); } });
+  document.addEventListener('submit', async e => { e.preventDefault(); const f = e.target, b = f.querySelector('.btn'), m = f.querySelector('[role=alert]'); if (b.disabled) return; b.disabled = true; m.textContent = ''; try { await F[f.dataset.f](Object.fromEntries(new FormData(f)), f.dataset.v); } catch (x) { m.textContent = x.message; } b.disabled = false; });
+  setInterval(() => { if (yo && sec === 'eventos' && document.visibilityState === 'visible' && !$('#dlg').open && document.activeElement.id !== 'ev') cargar(true); }, 30000);
+  if (clave && url) entrar(); else entrada();
+})();
