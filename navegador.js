@@ -11,7 +11,7 @@
   const guardar = d => { try { localStorage.setItem(LL, JSON.stringify(d)); } catch (e) { throw new Rechazo('No hay lugar para guardar en este dispositivo.'); } };
   const cambiar = f => { const d = leer(), r = f(d); guardar(d); return r; };
   const disp = () => { let i = localStorage.getItem(LL + '-id'); if (!i) { i = 'web-' + crypto.randomUUID().slice(0, 8); localStorage.setItem(LL + '-id', i); } return i; };
-  const cfg = d => Object.assign({ agrupar: 'retiro', unidad: false, escudo: false, macNombre: 'Sin elegir', mac: '', url: '', clave: '', quien: '', rol: '', cortada: '' }, d.cfg);
+  const cfg = d => Object.assign({ agrupar: 'retiro', unidad: false, escudo: false, macNombre: 'Sin elegir', mac: '', url: '', clave: '', quien: '', rol: '', comision: '', cortada: '' }, d.cfg);
 
   // ---- vales: igual que Vales.java
   const W = 32, ALTOS = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0';
@@ -100,13 +100,13 @@
     try { const o = { cache: 'no-store', credentials: 'omit', signal: corte.signal }; if (datos) Object.assign(o, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({}, datos, { op, clave: otra || c.clave, dispositivo: disp() })) }); else { u.searchParams.set('op', op); u.searchParams.set('clave', c.clave); }
       s = await (await fetch(u, o)).text(); } catch (e) { throw new Error('No hay conexión con la planilla. Revisá internet y la dirección.'); } finally { clearTimeout(t); }
     let j; try { j = JSON.parse(s); } catch (e) { throw new Rechazo('La dirección no contestó como la planilla. Revisá la URL /exec y que esté publicada para cualquier usuario.'); }
-    if (!otra && (j.ok ? j.yo || c.cortada : j.codigo === 'clave')) cambiar(d => { d.cfg.cortada = j.ok ? '' : j.error; if (j.yo) { d.cfg.quien = String(j.yo.nombre); d.cfg.rol = String(j.yo.rol); } });
+    if (!otra && (j.ok ? j.yo || c.cortada : j.codigo === 'clave')) cambiar(d => { d.cfg.cortada = j.ok ? '' : j.error; if (j.yo) { d.cfg.quien = String(j.yo.nombre); d.cfg.rol = String(j.yo.rol); d.cfg.comision = String(j.yo.comision || ''); } });
     if (!j.ok) throw new Rechazo(j.error || 'La planilla rechazó el pedido.'); return j;
   }
   const fechaAr = s => /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : String(s || '');
   async function catalogo() {
     const a = (await pedirP('catalogo')).productos; if (!Array.isArray(a) || !a.length) throw new Rechazo('La planilla no mandó productos.'); const sin = [], l = [];
-    for (const o of a) { const nombre = String(o.producto || '').trim(), precio = Math.round(Number(o.precio)); if (!nombre) continue; if (!(precio > 0)) { sin.push(nombre); continue; } l.push({ nombre, precio, categoria: String(o.categoria || 'Otros').trim(), retiro: String(o.lugar || '').trim() || 'Barra', unidad: o.unoPorUnidad === true }); }
+    for (const o of a) { const nombre = String(o.producto || '').trim(), precio = Math.round(Number(o.precio)); if (!nombre) continue; if (!(precio > 0)) { sin.push(nombre); continue; } l.push({ nombre, precio, categoria: String(o.categoria || 'Otros').trim(), retiro: String(o.lugar || '').trim() || 'Barra', unidad: o.unoPorUnidad === true, comisiones: (o.comisiones || []).join('|') }); }
     if (!l.length) throw new Rechazo('Ningún producto de la planilla tiene precio.');
     const cats = [...new Set(l.map(p => p.categoria))]; l.sort((a, b) => cats.indexOf(a.categoria) - cats.indexOf(b.categoria));
     cambiar(d => { for (const p of l) p.id = d.ids[p.nombre] || (d.ids[p.nombre] = Object.keys(d.ids).length + 1); d.productos = l; d.catalogo = Date.now(); }); return sin.join(', ');
@@ -175,7 +175,7 @@
     estado() { const d = leer(), c = cfg(d), t = new Date(d.catalogo); return { dispositivo: disp(), conectado: !!(c.url && c.clave), pendientes: pend(d), error, hoy: dia(new Date()), catalogo: d.catalogo ? pad(t.getDate(), 2) + '/' + pad(t.getMonth() + 1, 2) + ' ' + hora(d.catalogo) : 'nunca', productos: d.productos, eventos: enCurso(d).map(e => ({ id: e.id, nombre: e.nombre, comision: e.comision, fecha: e.fecha, cajas: cajas(d, e) })), cfg: Object.assign(c, { tieneClave: !!c.clave, clave: undefined }) }; },
     vales(p) { const d = leer(), c = cfg(d); return { vales: armar(items(d, p.items), c.agrupar, c.unidad) }; },
     id: () => ({ id: crypto.randomUUID() }),
-    cfg(p) { cambiar(d => { d.cfg[p.k] = p.v; if (p.k === 'clave') d.cfg.quien = d.cfg.rol = d.cfg.cortada = ''; }); },
+    cfg(p) { cambiar(d => { d.cfg[p.k] = p.v; if (p.k === 'clave') d.cfg.quien = d.cfg.rol = d.cfg.comision = d.cfg.cortada = ''; }); },
     entrar(p) { const d = leer(), e = evento(d, p.evento), c = cajas(d, e).find(c => c.numero === p.caja && c.local && c.abierta); if (!c) throw new Rechazo('Esa caja no está abierta en este dispositivo.'); ev = { id: e.id, nombre: e.nombre, comision: e.comision }; caja = c; return { evento: ev, caja: { numero: c.numero, atiende: c.atiende, fondo: c.fondo } }; },
     dejar() { ev = caja = null; },
     vender(p) {
