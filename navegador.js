@@ -93,15 +93,15 @@
   }
 
   // ---- planilla
-  async function pedirP(op, datos, otra) {   // otra: clave de un administrador, sólo para este pedido
+  async function pedirP(op, datos) {
     const c = cfg(leer()); if (!c.url || !c.clave) throw new Rechazo('Falta cargar la dirección y la clave en Ajustes, Conexión.');
     let u; try { u = new URL(c.url); } catch (e) { throw new Rechazo('La dirección no es válida.'); }
     if (!(u.protocol === 'https:' && u.hostname === 'script.google.com') && !(MIO && u.hostname === 'localhost')) throw new Rechazo('La dirección tiene que empezar con https://script.google.com/');
     const corte = new AbortController(), t = setTimeout(() => corte.abort(), 45000); let s;
-    try { const o = { cache: 'no-store', credentials: 'omit', signal: corte.signal }; if (datos) Object.assign(o, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({}, datos, { op, clave: otra || c.clave, dispositivo: disp() })) }); else { u.searchParams.set('op', op); u.searchParams.set('clave', c.clave); }
+    try { const o = { cache: 'no-store', credentials: 'omit', signal: corte.signal }; if (datos) Object.assign(o, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({}, datos, { op, clave: c.clave, dispositivo: disp() })) }); else { u.searchParams.set('op', op); u.searchParams.set('clave', c.clave); }
       s = await (await fetch(u, o)).text(); } catch (e) { throw new Error('No hay conexión con la planilla. Revisá internet y la dirección.'); } finally { clearTimeout(t); }
     let j; try { j = JSON.parse(s); } catch (e) { throw new Rechazo('La dirección no contestó como la planilla. Revisá la URL /exec y que esté publicada para cualquier usuario.'); }
-    if (!otra && (j.ok ? j.yo || c.cortada : j.codigo === 'clave')) cambiar(d => { d.cfg.cortada = j.ok ? '' : j.error; if (j.yo) { d.cfg.quien = String(j.yo.nombre); d.cfg.rol = String(j.yo.rol); d.cfg.comision = String(j.yo.comision || ''); } });
+    if (j.ok ? j.yo || c.cortada : j.codigo === 'clave') cambiar(d => { d.cfg.cortada = j.ok ? '' : j.error; if (j.yo) { d.cfg.quien = String(j.yo.nombre); d.cfg.rol = String(j.yo.rol); d.cfg.comision = String(j.yo.comision || ''); } });
     if (!j.ok) throw new Rechazo(j.error || 'La planilla rechazó el pedido.'); return j;
   }
   const fechaAr = s => /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : String(s || '');
@@ -150,10 +150,6 @@
         if (!k) d.locales.push(k = { id: crypto.randomUUID(), evento: { id: e.id, nombre: e.nombre, comision: e.comision, fecha: e.fecha }, numero: p.caja, atiende: p.atiende, fondo: p.fondo, cerrada: 0 }); const x = d.eventos.find(x => x.id === e.id); if (x) x.cajas = x.cajas.filter(c => c.numero !== p.caja).concat({ numero: p.caja, abierta: true, dispositivo: disp(), atiende: p.atiende }); });
       try { await catalogo(); } catch (e) { }
     },
-    async anularCon(p) {
-      await vaciar(); const v = leer().ventas.find(v => v.id === p.id); if (!v || v.anulada) return; await pedirP('anular', { id: p.id }, p.clave);
-      cambiar(d => { const x = d.ventas.find(x => x.id === p.id); x.anulada = true; x.anulEnviada = true; });
-    },
     async cerrarEvento(p) { await vaciar(); const d = leer(); if (d.ventas.some(v => v.evento === p.evento && (!v.enviada || (v.anulada && !v.anulEnviada))) || d.locales.some(k => k.evento.id === p.evento && k.cerrada && !k.cierreEnviado)) throw new Rechazo('Todavía hay ventas o cierres de este evento sin enviar. ' + error); await pedirP('cerrarEvento', { evento: p.evento }); cambiar(d => { d.eventos = d.eventos.filter(e => e.id !== p.evento); }); }
   };
 
@@ -191,7 +187,7 @@
     },
     ventas() { const d = leer(), e = Object.assign({ cajas: [] }, enCurso(d).find(e => e.id === ev.id) || ev); return Object.assign({ ventas: d.ventas.filter(v => v.cajaId === caja.id).sort((a, b) => b.numero - a.numero).map(venta), cajas: cajas(d, e).map(c => { const s = c.local ? sumas(d, c.id) : null; return { numero: c.numero, atiende: c.atiende, abierta: c.abierta, mia: c.local, total: s ? s.efectivo + s.transferencia : 0 }; }) }, sumas(d, caja.id)); },
     imprimir(p) { const v = leer().ventas.find(v => v.id === p.id && !v.anulada); if (!v) throw new Rechazo('No se encontró la venta.'); imprimir(v, !!v.impresa); },
-    anular(p) { cambiar(d => { abierta(d); if (cfg(d).rol === 'cajero') throw new Rechazo('Para anular hace falta la clave de un administrador.'); const v = d.ventas.find(v => v.id === p.id); if (v) v.anulada = true; }); mandar(); },
+    anular(p) { cambiar(d => { abierta(d); const v = d.ventas.find(v => v.id === p.id); if (v) v.anulada = true; }); mandar(); },
     cerrar(p) { cambiar(d => { const k = abierta(d); k.cerrada = Date.now(); k.contado = p.contado; k.esperado = k.fondo + sumas(d, k.id).efectivo; }); mandar(); },
     prueba() { const v = { numero: 0, hora: Date.now(), agrupar: 'retiro', porUnidad: false, items: [{ nombre: 'No válido', cant: 2, categoria: 'Prueba', retiro: 'Parrilla', siempreUnidad: false }, { nombre: 'Prueba', cant: 1, categoria: 'Prueba', retiro: 'Parrilla', siempreUnidad: true }] }; enTurno(async () => { try { await escudoListo; await enviar(trabajo(0, v, false)); novedad({ t: 'aviso', m: 'La ticketera recibió el vale de prueba.' }); } catch (e) { novedad({ t: 'aviso', m: e.message }); } }); },
     elegir() { elegir().then(a => novedad({ t: 'aviso', m: 'Ticketera elegida: ' + a.name }), e => novedad({ t: 'aviso', m: e.message })); },

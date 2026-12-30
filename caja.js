@@ -54,7 +54,7 @@
   }
   function quien() {
     var p = D.pendientes ? '<span class="pend"> · ' + D.pendientes + ' sin enviar</span>' : '';
-    $('who').innerHTML = S.caja ? '<b>' + esc(S.ev0.nombre) + '</b><span class="chip">' + esc(S.ev0.comision) + '</span><span>Caja ' + S.caja.numero + ' · ' + esc(S.caja.atiende) + '</span>' + p : p;
+    $('who').innerHTML = S.caja ? '<b>' + esc(S.ev0.nombre) + '</b><span class="chip">' + esc(S.ev0.comision) + '</span><span>Caja ' + S.caja.numero + ' · ' + esc(S.caja.atiende) + '</span>' + p + (S.sinTic ? '<span class="pend"> · Buscando la ticketera</span>' : '') : p;
   }
 
   // ---- vender
@@ -213,9 +213,8 @@
     reintentar: function () { ver('reint', false); $('imp').className = 'imp'; $('imp').innerHTML = 'Imprimiendo vales…'; ya('imprimir', { id: venta.id }); },
     ticket: function (i) { var v = VS[i]; abrirModal('<div class="k" style="margin-bottom:10px">Vales de la venta ' + v.codigo + '</div><div class="pw alto">' + papel(v) + '</div><div class="btns"><div class="sec" data-a="cerrarmodal">Volver</div><div class="cta" data-a="reimprimir" data-v="' + i + '">' + (v.impresa ? 'Reimprimir' : 'Imprimir') + '</div></div>' + (v.impresa ? '<div class="k" style="margin-top:12px">Salen marcados como REIMPRESIÓN.</div>' : '')); },
     reimprimir: function (i) { var v = VS[i]; cerrarModal(); if (ya('imprimir', { id: v.id })) aviso('Imprimiendo ' + v.codigo + '…'); },
-    anular: function (i) { var v = VS[i]; abrirModal('<div class="k">Anular venta</div><div class="big" style="font-size:32px">' + v.codigo + ' · ' + pesos(v.total) + '</div><p style="margin-top:12px">Devolvé ' + (v.efectivo ? pesos(v.efectivo) + ' en efectivo' : '') + (v.efectivo && v.transferencia ? ' y ' : '') + (v.transferencia ? pesos(v.transferencia) + ' por transferencia' : '') + ' y pedí los vales impresos. No se puede deshacer.</p>' + (cajero() ? '<div class="fld"><label>Clave de un administrador</label><input class="in" id="i-adm" type="password" autocomplete="off" placeholder="No se guarda"></div>' : '') + '<div class="btns"><div class="sec" data-a="cerrarmodal">Volver</div><div class="cta" data-a="anularsi" data-v="' + v.id + '">Anular</div></div>'); },
+    anular: function (i) { var v = VS[i]; abrirModal('<div class="k">Anular venta</div><div class="big" style="font-size:32px">' + v.codigo + ' · ' + pesos(v.total) + '</div><p style="margin-top:12px">Devolvé ' + (v.efectivo ? pesos(v.efectivo) + ' en efectivo' : '') + (v.efectivo && v.transferencia ? ' y ' : '') + (v.transferencia ? pesos(v.transferencia) + ' por transferencia' : '') + ' y pedí los vales impresos. No se puede deshacer.</p>' + '<div class="btns"><div class="sec" data-a="cerrarmodal">Volver</div><div class="cta" data-a="anularsi" data-v="' + v.id + '">Anular</div></div>'); },
     anularsi: function (id) {
-      if (cajero()) { var k = $('i-adm').value.trim(); if (!k) { aviso('Falta la clave de un administrador'); $('i-adm').focus(); return; } sinTeclado(); pedir('anularCon', { id: id, clave: k }, 'Anulando la venta…', function () { cerrarModal(); aviso('Venta anulada'); datos(); quien(); ventas(); }, function (e) { aviso(e); datos(); quien(); }); return; }
       var r = ya('anular', { id: id }); cerrarModal(); if (r) aviso('Venta anulada'); datos(); quien(); ventas(); },
     cierre: cierre, salir: alInicio, cerrarcaja: function () { if (S.cont == null) return; var n = S.caja.numero; if (ya('cerrar', { contado: S.cont })) { alInicio(); aviso('Caja ' + n + ' cerrada'); } },
     evento: function (v) { S.ev = v; S.sel = 0; S.paso = 'caja'; pintar(); window.scrollTo(0, 0); refrescar(); }, nuevo: function () { S.paso = 'nuevo'; S.idNuevo = null; S.fecha = D.hoy; pintar(); window.scrollTo(0, 0); }, atras: function () { sinTeclado(); S.paso = 'evento'; S.sel = 0; pintar(); },
@@ -263,6 +262,7 @@
       if (n.t === 'resp') { var e = esperas[n.n]; delete esperas[n.n]; if (!e) return; if (e.tapa) ver('espera', false); if (n.ok) { if (e.fin) e.fin(n); } else if (e.mal) e.mal(n.error); else aviso(n.error); }
       else if (n.t === 'impresion') { if (S.caja) { datos(); quien(); } impresion(n); }
       else if (n.t === 'red') { D.pendientes = n.pendientes; D.error = n.error; if (S.caja) { quien(); if (S.vista === 'ventas') ventas(); } }
+      else if (n.t === 'ticketera') { S.sinTic = !n.lista; if (S.caja) quien(); }
       else if (n.t === 'aviso') aviso(n.m);
       else if (n.t === 'cierre') abrirModal('<div class="k">Diferencia en el cierre</div><p style="margin-top:10px">' + esc(n.m) + '</p><div class="btns"><div class="cta" data-a="cerrarmodal">Entendido</div></div>');
       else if (n.t === 'fecha') { S.fecha = n.dia; if (S.paso === 'nuevo') pintar(); }
